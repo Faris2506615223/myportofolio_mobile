@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:myportofolio_mobile/screens/experience_form.dart';
+import 'package:myportofolio_mobile/screens/experience_list_screen.dart';
 import 'package:myportofolio_mobile/screens/menu.dart';
 import 'package:myportofolio_mobile/screens/project_form.dart';
 import 'package:myportofolio_mobile/screens/project_list_screen.dart';
@@ -7,7 +8,13 @@ import 'package:myportofolio_mobile/services/auth_state.dart';
 import 'package:myportofolio_mobile/widgets/auth_guard.dart';
 import 'package:provider/provider.dart';
 
-enum DrawerDestination { home, projects, addProject, addExperience }
+enum DrawerDestination {
+  home,
+  projects,
+  addProject,
+  experiences,
+  addExperience,
+}
 
 /// Drawer mengganti route aktif; kartu Tambah Proyek memakai push secara terpisah.
 class LeftDrawer extends StatelessWidget {
@@ -115,10 +122,20 @@ class LeftDrawer extends StatelessWidget {
             ),
           ),
           ListTile(
+            leading: const Icon(Icons.badge_outlined),
+            title: const Text('Experiences'),
+            selected: destination == DrawerDestination.experiences,
+            onTap: () => _navigate(
+              context,
+              DrawerDestination.experiences,
+              (context) => ExperienceListScreen(onToggleTheme: onToggleTheme),
+            ),
+          ),
+          ListTile(
             leading: const Icon(Icons.work_outline_rounded),
             title: const Text('Add Experience'),
             selected: destination == DrawerDestination.addExperience,
-            onTap: () => _navigate(
+            onTap: () => _navigateProtected(
               context,
               DrawerDestination.addExperience,
               (context) => ExperienceFormPage(onToggleTheme: onToggleTheme),

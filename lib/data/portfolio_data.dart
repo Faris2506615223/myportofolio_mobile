@@ -23,6 +23,13 @@ abstract final class PortfolioData {
       action: HomepageAction.addProject,
     ),
     ItemHomepage(
+      name: 'Lihat Pengalaman',
+      icon: Icons.badge_outlined,
+      color: Color(0xFF1F7A8C),
+      description: 'Telusuri peran dan kontribusi yang pernah kujalani.',
+      action: HomepageAction.viewExperiences,
+    ),
+    ItemHomepage(
       name: 'Tambah Pengalaman',
       icon: Icons.work_outline_rounded,
       color: Color(0xFF6F3C91),

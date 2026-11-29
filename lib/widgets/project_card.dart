@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:myportofolio_mobile/models/item_homepage.dart';
 import 'package:myportofolio_mobile/screens/experience_form.dart';
+import 'package:myportofolio_mobile/screens/experience_list_screen.dart';
 import 'package:myportofolio_mobile/screens/project_form.dart';
 import 'package:myportofolio_mobile/screens/project_list_screen.dart';
 import 'package:myportofolio_mobile/services/auth_state.dart';
@@ -43,12 +44,25 @@ class ItemCard extends StatelessWidget {
             builder: (_) => ProjectFormPage(onToggleTheme: onToggleTheme),
           ),
         );
+      case HomepageAction.viewExperiences:
+        messenger
+          ..clearSnackBars()
+          ..showSnackBar(
+            SnackBar(content: Text('Kamu telah menekan tombol ${item.name}!')),
+          );
+        await navigator.push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => ExperienceListScreen(onToggleTheme: onToggleTheme),
+          ),
+        );
       case HomepageAction.addExperience:
         messenger
           ..clearSnackBars()
           ..showSnackBar(
             SnackBar(content: Text('Kamu telah menekan tombol ${item.name}!')),
           );
+        final loggedIn = await ensureLoggedIn(context);
+        if (!loggedIn || !context.mounted) return;
         await navigator.push<void>(
           MaterialPageRoute<void>(
             builder: (_) => ExperienceFormPage(onToggleTheme: onToggleTheme),

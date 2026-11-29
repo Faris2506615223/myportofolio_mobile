@@ -4,6 +4,7 @@ enum HomepageAction {
   feedback,
   viewProjects,
   addProject,
+  viewExperiences,
   addExperience,
   logout,
 }
