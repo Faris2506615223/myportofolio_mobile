@@ -1,11 +1,19 @@
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:myportofolio_mobile/models/experience.dart';
+import 'package:myportofolio_mobile/screens/experience_list_screen.dart';
+import 'package:myportofolio_mobile/services/api_client.dart';
+import 'package:myportofolio_mobile/services/auth_state.dart';
 import 'package:myportofolio_mobile/validators/experience_validators.dart';
+import 'package:myportofolio_mobile/widgets/auth_guard.dart';
 import 'package:myportofolio_mobile/widgets/left_drawer.dart';
 import 'package:myportofolio_mobile/widgets/portfolio_form_scaffold.dart';
+import 'package:provider/provider.dart';
 
-/// Field mengikuti ExperienceForm Django; tanggal dan metadata tetap read-only.
+/// Field mengikuti ExperienceSerializer DRF; tanggal dan metadata read-only.
+///
+/// Simpan mengirim POST `/api/v1/experiences/` dengan token milik [AuthState].
 class ExperienceFormPage extends StatefulWidget {
   final VoidCallback? onToggleTheme;
 
@@ -22,6 +30,7 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
   final _thumbnailController = TextEditingController();
   ExperienceCategory _category = ExperienceCategory.fullTime;
   bool _hasSubmitted = false;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -52,49 +61,110 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
     _thumbnailController.text = 'https://example.com/pengalaman.jpg';
   }
 
-  void _saveExperience() {
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _saveExperience() async {
     setState(() => _hasSubmitted = true);
     if (!_formKey.currentState!.validate()) return;
     FocusManager.instance.primaryFocus?.unfocus();
 
-    // Dialog membaca snapshot tervalidasi, bukan controller yang dapat berubah.
+    // Membuka atau mengirim formulir memerlukan login (route guard).
+    final loggedIn = await ensureLoggedIn(context);
+    if (!loggedIn || !mounted) return;
+    final token = context.read<AuthState>().token;
+    if (token == null) return;
+
+    // Snapshot tervalidasi, bukan controller yang dapat berubah saat request.
     final experience = Experience(
       title: _titleController.text.trim(),
       description: _descriptionController.text.trim(),
       category: _category,
       thumbnail: _thumbnailController.text.trim(),
     );
-    showDialog<void>(
+
+    setState(() => _isSubmitting = true);
+    try {
+      final created = await context.read<ApiClient>().createExperience(
+        experience,
+        token: token,
+      );
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      await _showCreatedDialog(created);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      if (e.statusCode == 401) {
+        // Token ditolak server: hapus sesi lalu minta login ulang.
+        await context.read<AuthState>().logout();
+        if (!mounted) return;
+        _showMessage('Session expired. Please login again.');
+        await ensureLoggedIn(context);
+      } else {
+        _showMessage(
+          'Failed to save experience (${e.statusCode}): ${e.friendlyMessage}',
+        );
+      }
+    } on http.ClientException {
+      if (!mounted) return;
+      _showMessage('Unable to connect to server. Please try again.');
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _showCreatedDialog(Experience created) async {
+    final viewList = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         scrollable: true,
-        title: const Text('Ringkasan pengalaman'),
+        title: const Text('Pengalaman berhasil disimpan!'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Posisi / Kegiatan: ${experience.title}'),
+              Text('Posisi / Kegiatan: ${created.title}'),
               const SizedBox(height: 12),
-              Text('Deskripsi Pengalaman: ${experience.description}'),
+              Text('Deskripsi Pengalaman: ${created.description}'),
               const SizedBox(height: 12),
-              Text('Kategori: ${experience.category.label}'),
+              Text('Kategori: ${created.categoryLabel}'),
               const SizedBox(height: 12),
               Text(
                 'URL Thumbnail: '
-                '${experience.thumbnail.isEmpty ? 'Tidak diisi' : experience.thumbnail}',
+                '${created.thumbnail.isEmpty ? 'Tidak diisi' : created.thumbnail}',
               ),
             ],
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
+            onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Tutup'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Lihat Daftar'),
           ),
         ],
       ),
     );
+    if (!mounted) return;
+    if (viewList == true) {
+      // Layar daftar baru memuat ulang data sehingga entri baru langsung tampil.
+      await Navigator.pushReplacement<void, void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              ExperienceListScreen(onToggleTheme: widget.onToggleTheme),
+        ),
+      );
+    } else {
+      _resetForm();
+    }
   }
 
   @override
@@ -129,8 +199,8 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                     ),
                     const SizedBox(height: 12),
                     Text(
-                      'Catat peran dan kontribusimu, lalu periksa ringkasannya. '
-                      'Data belum disimpan permanen.',
+                      'Catat peran dan kontribusimu. Data dikirim ke backend '
+                      'Django REST Framework dan memerlukan login.',
                       style: theme.textTheme.bodyLarge,
                     ),
                     const SizedBox(height: 12),
@@ -223,7 +293,9 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                       textInputAction: TextInputAction.done,
                       autocorrect: false,
                       validator: ExperienceValidators.thumbnail,
-                      onFieldSubmitted: (_) => _saveExperience(),
+                      onFieldSubmitted: (_) {
+                        if (!_isSubmitting) _saveExperience();
+                      },
                     ),
                     const SizedBox(height: 24),
                     Wrap(
@@ -231,13 +303,21 @@ class _ExperienceFormPageState extends State<ExperienceFormPage> {
                       runSpacing: 12,
                       children: [
                         ElevatedButton.icon(
-                          onPressed: _saveExperience,
+                          onPressed: _isSubmitting ? null : _saveExperience,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: theme.colorScheme.primary,
                             foregroundColor: theme.colorScheme.onPrimary,
                             minimumSize: const Size(120, 48),
                           ),
-                          icon: const Icon(Icons.check_rounded),
+                          icon: _isSubmitting
+                              ? const SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.check_rounded),
                           label: const Text('Simpan'),
                         ),
                         OutlinedButton.icon(
