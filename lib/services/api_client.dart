@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:myportofolio_mobile/config.dart';
+import 'package:myportofolio_mobile/models/experience.dart';
 import 'package:myportofolio_mobile/models/project.dart';
 
 /// Exception thrown when an API request returns a non-2xx status code.
@@ -10,6 +11,44 @@ class ApiException implements Exception {
 
   final int statusCode;
   final String message;
+
+  /// Pesan ramah pengguna; body mentah (mis. halaman HTML error) tidak ditampilkan.
+  String get friendlyMessage {
+    switch (statusCode) {
+      case 400:
+        final details = _validationDetails();
+        return details.isEmpty
+            ? 'The submitted data is invalid.'
+            : 'The submitted data is invalid: $details';
+      case 401:
+        return 'Your session has expired. Please login again.';
+      case 403:
+        return 'Your account is not allowed to perform this action.';
+      case 404:
+        return 'The requested data was not found.';
+      default:
+        return statusCode >= 500
+            ? 'The server is having trouble. Please try again later.'
+            : 'The request could not be completed.';
+    }
+  }
+
+  /// Merangkum error validasi DRF `{"field": ["pesan"]}` menjadi satu baris.
+  String _validationDetails() {
+    try {
+      final decoded = jsonDecode(message);
+      if (decoded is! Map<String, dynamic>) return '';
+      return decoded.entries
+          .map((entry) {
+            final value = entry.value;
+            final text = value is List ? value.join(' ') : '$value';
+            return '${entry.key}: $text';
+          })
+          .join('; ');
+    } on FormatException {
+      return '';
+    }
+  }
 
   @override
   String toString() => 'ApiException($statusCode): $message';
@@ -25,6 +64,12 @@ class ApiClient {
 
   Uri _uri(String path) => Uri.parse('$baseUrl$path');
 
+  Map<String, String> _authHeaders(String token, {bool json = false}) => {
+    'Accept': 'application/json',
+    if (json) 'Content-Type': 'application/json; charset=UTF-8',
+    'Authorization': 'Token $token',
+  };
+
   Future<List<Project>> getProjects() async {
     final response = await _client.get(
       _uri('/api/v1/projects/'),
@@ -32,7 +77,7 @@ class ApiClient {
     );
     _ensureSuccess(response);
 
-    final decoded = jsonDecode(response.body) as List<dynamic>;
+    final decoded = _decodeJson(response) as List<dynamic>;
     return decoded
         .map((item) => Project.fromJson(item as Map<String, dynamic>))
         .toList();
@@ -44,17 +89,62 @@ class ApiClient {
   }) async {
     final response = await _client.post(
       _uri('/api/v1/projects/'),
-      headers: {
-        'Accept': 'application/json',
-        'Content-Type': 'application/json; charset=UTF-8',
-        'Authorization': 'Token $token',
-      },
+      headers: _authHeaders(token, json: true),
       body: jsonEncode(project.toJson()),
     );
     _ensureSuccess(response);
 
-    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    final decoded = _decodeJson(response) as Map<String, dynamic>;
     return Project.fromJson(decoded);
+  }
+
+  /// Publik: tidak memerlukan token.
+  Future<List<Experience>> getExperiences() async {
+    final response = await _client.get(
+      _uri('/api/v1/experiences/'),
+      headers: const {'Accept': 'application/json'},
+    );
+    _ensureSuccess(response);
+
+    final decoded = _decodeJson(response) as List<dynamic>;
+    return decoded
+        .map((item) => Experience.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Publik: mengambil satu Experience berdasarkan UUID.
+  Future<Experience> getExperience(String id) async {
+    final response = await _client.get(
+      _uri('/api/v1/experiences/$id/'),
+      headers: const {'Accept': 'application/json'},
+    );
+    _ensureSuccess(response);
+
+    return Experience.fromJson(_decodeJson(response) as Map<String, dynamic>);
+  }
+
+  /// Terautentikasi: membuat Experience baru dengan header `Authorization`.
+  Future<Experience> createExperience(
+    Experience experience, {
+    required String token,
+  }) async {
+    final response = await _client.post(
+      _uri('/api/v1/experiences/'),
+      headers: _authHeaders(token, json: true),
+      body: jsonEncode(experience.toJson()),
+    );
+    _ensureSuccess(response);
+
+    return Experience.fromJson(_decodeJson(response) as Map<String, dynamic>);
+  }
+
+  /// Terautentikasi: menghapus Experience (server mengembalikan 204).
+  Future<void> deleteExperience(String id, {required String token}) async {
+    final response = await _client.delete(
+      _uri('/api/v1/experiences/$id/'),
+      headers: _authHeaders(token),
+    );
+    _ensureSuccess(response);
   }
 
   Future<String> obtainToken(String username, String password) async {
@@ -68,17 +158,21 @@ class ApiClient {
     );
     _ensureSuccess(response);
 
-    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    final decoded = _decodeJson(response) as Map<String, dynamic>;
     return decoded['token'] as String;
   }
 
   Future<void> logout({required String token}) async {
     final response = await _client.post(
       _uri('/api/v1/auth/logout/'),
-      headers: {'Accept': 'application/json', 'Authorization': 'Token $token'},
+      headers: _authHeaders(token),
     );
     _ensureSuccess(response);
   }
+
+  /// Decode sebagai UTF-8 karena DRF tidak selalu mengirim parameter charset.
+  dynamic _decodeJson(http.Response response) =>
+      jsonDecode(utf8.decode(response.bodyBytes));
 
   void _ensureSuccess(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
