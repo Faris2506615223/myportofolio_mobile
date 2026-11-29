@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:myportofolio_mobile/app.dart';
 import 'package:myportofolio_mobile/data/portfolio_data.dart';
 import 'package:myportofolio_mobile/screens/experience_form.dart';
+import 'package:myportofolio_mobile/screens/experience_list_screen.dart';
 import 'package:myportofolio_mobile/screens/login_screen.dart';
 import 'package:myportofolio_mobile/screens/menu.dart';
 import 'package:myportofolio_mobile/screens/project_form.dart';
@@ -58,7 +59,8 @@ void main() {
     expect(find.text('PBP F'), findsOneWidget);
     expect(find.text('Burhan'), findsNothing);
     expect(find.text('2406000001'), findsNothing);
-    expect(find.byType(ItemCard), findsNWidgets(4));
+    expect(find.byType(ItemCard), findsNWidgets(PortfolioData.items.length));
+    expect(PortfolioData.items, hasLength(5));
   });
 
   testWidgets('Setiap kartu aksi merender warna unik dari model', (
@@ -79,74 +81,81 @@ void main() {
       colors.add(material.color!);
     }
 
-    expect(colors, hasLength(4));
+    expect(colors, hasLength(5));
   });
 
-  testWidgets(
-    'Keempat tombol mengarahkan aksi dan melindungi Tambah Proyek dengan login',
-    (tester) async {
-      await pumpApp(tester);
+  testWidgets('Kartu aksi mengarahkan halaman dan melindungi Tambah dengan login', (
+    tester,
+  ) async {
+    await pumpApp(tester);
 
-      // Lihat Proyek dapat diakses publik tanpa login
-      await tester.ensureVisible(find.text('Lihat Proyek'));
-      await tester.tap(find.text('Lihat Proyek'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ProjectListScreen), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+    // Lihat Proyek dapat diakses publik tanpa login
+    await tester.ensureVisible(find.text('Lihat Proyek'));
+    await tester.tap(find.text('Lihat Proyek'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProjectListScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
-      // Tambah Proyek mengarahkan ke LoginScreen saat belum login, lalu ke ProjectFormPage setelah login
-      await tester.ensureVisible(find.text('Tambah Proyek'));
-      await tester.tap(find.text('Tambah Proyek'));
-      await tester.pumpAndSettle();
-      expect(find.byType(LoginScreen), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('login-username')),
-        'owner',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('login-password')),
-        'secret',
-      );
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Login'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ProjectFormPage), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+    // Tambah Proyek mengarahkan ke LoginScreen saat belum login, lalu ke ProjectFormPage setelah login
+    await tester.ensureVisible(find.text('Tambah Proyek'));
+    await tester.tap(find.text('Tambah Proyek'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoginScreen), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('login-username')),
+      'owner',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('login-password')),
+      'secret',
+    );
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Login'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProjectFormPage), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
-      // Tambah Pengalaman membuka ExperienceFormPage
-      await tester.ensureVisible(find.text('Tambah Pengalaman'));
-      await tester.tap(find.text('Tambah Pengalaman'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ExperienceFormPage), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+    // Lihat Pengalaman dapat diakses publik (error/empty tetap menampilkan layar)
+    await tester.ensureVisible(find.text('Lihat Pengalaman'));
+    await tester.tap(find.text('Lihat Pengalaman'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ExperienceListScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
-      // Logout saat sudah login mencabut token dan menampilkan SnackBar
-      await tester.ensureVisible(find.text('Logout'));
-      await tester.tap(find.text('Logout'));
-      await tester.pumpAndSettle();
-      expect(find.text('Kamu telah berhasil logout!'), findsOneWidget);
+    // Tambah Pengalaman membuka ExperienceFormPage (sudah login)
+    await tester.ensureVisible(find.text('Tambah Pengalaman'));
+    await tester.tap(find.text('Tambah Pengalaman'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ExperienceFormPage), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
-      // Logout lagi saat sudah logout memberi pesan belum login
-      await tester.tap(find.text('Logout'));
-      await tester.pumpAndSettle();
-      expect(find.text('Kamu belum login.'), findsOneWidget);
-    },
-  );
+    // Logout saat sudah login mencabut token dan menampilkan SnackBar
+    await tester.ensureVisible(find.text('Logout'));
+    await tester.tap(find.text('Logout'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kamu telah berhasil logout!'), findsOneWidget);
+
+    // Logout lagi saat sudah logout memberi pesan belum login
+    await tester.tap(find.text('Logout'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kamu belum login.'), findsOneWidget);
+  });
 
   testWidgets('Tap cepat mengganti pesan tanpa menyisakan antrean lama', (
     tester,
   ) async {
     await pumpApp(tester);
 
-    for (final name in ['Logout', 'Tambah Pengalaman']) {
+    for (final name in ['Logout', 'Lihat Pengalaman']) {
       await tester.tap(find.text(name));
       await tester.pump(const Duration(milliseconds: 50));
     }
     await tester.pumpAndSettle();
     expect(
-      find.text('Kamu telah menekan tombol Tambah Pengalaman!'),
+      find.text('Kamu telah menekan tombol Lihat Pengalaman!'),
       findsOneWidget,
     );
     expect(find.text('Kamu belum login.'), findsNothing);

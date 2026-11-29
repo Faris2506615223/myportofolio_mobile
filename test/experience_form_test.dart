@@ -25,15 +25,40 @@ void main() {
       if (request.url.path == '/api/v1/auth/logout/') {
         return http.Response('', 204);
       }
+      if (request.url.path == '/api/v1/experiences/' &&
+          request.method == 'POST') {
+        expect(request.headers['Authorization'], 'Token fake-token');
+        return http.Response(
+          jsonEncode({
+            ...jsonDecode(request.body) as Map<String, dynamic>,
+            'id': 'uuid-created',
+          }),
+          201,
+        );
+      }
       return http.Response('[]', 200);
     }),
   );
+
+  Future<void> login(WidgetTester tester) async {
+    expect(find.byType(LoginScreen), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('login-username')),
+      'owner',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('login-password')),
+      'pass123',
+    );
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Login'));
+    await tester.pumpAndSettle();
+  }
 
   Future<void> pumpForm(
     WidgetTester tester, {
     Size size = const Size(1000, 1000),
     double scale = 1,
-    String? initialToken,
+    String? initialToken = 'fake-token',
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = size;
@@ -94,6 +119,8 @@ void main() {
       await tester.pumpAndSettle();
       final home = tester.element(find.byType(MyHomePage));
       await press(tester, 'Tambah Pengalaman');
+      // Belum login: kartu mengarahkan ke LoginScreen sebelum form.
+      await login(tester);
       expect(find.byType(ExperienceFormPage), findsOneWidget);
       expect(
         find.text('Kamu telah menekan tombol Tambah Pengalaman!'),
@@ -119,12 +146,14 @@ void main() {
         'Home',
         'Projects',
         'Add Project',
+        'Experiences',
         'Add Experience',
       ]) {
         expect(find.text(label), findsOneWidget);
       }
       await tester.tap(find.text('Add Experience'));
       await tester.pumpAndSettle();
+      await login(tester);
       expect(find.byType(ExperienceFormPage), findsOneWidget);
       expect(
         Navigator.of(tester.element(find.byType(ExperienceFormPage))).canPop(),
@@ -132,17 +161,6 @@ void main() {
       );
       await openDrawer(tester);
       await tester.tap(find.text('Add Project'));
-      await tester.pumpAndSettle();
-      expect(find.byType(LoginScreen), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('login-username')),
-        'owner',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('login-password')),
-        'pass123',
-      );
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Login'));
       await tester.pumpAndSettle();
       expect(find.byType(ProjectFormPage), findsOneWidget);
       await openDrawer(tester);
@@ -165,6 +183,7 @@ void main() {
       await openDrawer(tester);
       await tester.tap(find.text('Add Experience'));
       await tester.pumpAndSettle();
+      await login(tester);
       await enter(tester, 'title', 'Draf pengalaman');
       await openDrawer(tester);
       await tester.tap(find.text('Add Experience'));
@@ -241,7 +260,7 @@ void main() {
   );
 
   testWidgets(
-    'Dialog menampilkan semua isian terbaru dan Tutup mempertahankan form',
+    'Dialog menampilkan data dari server dan Tutup mengosongkan form',
     (tester) async {
       await pumpForm(tester);
       await enter(tester, 'title', '  Relawan acara kampus  ');
@@ -268,10 +287,12 @@ void main() {
       );
       expect(find.text('Kategori: Volunteer'), findsOneWidget);
       expect(find.text('URL Thumbnail: Tidak diisi'), findsOneWidget);
+      // Setelah tersimpan di server, Tutup mengosongkan form untuk entri baru.
       await tester.tap(find.text('Tutup'));
       await tester.pumpAndSettle();
-      expect(textOf(tester, 'title'), '  Relawan acara kampus  ');
+      expect(textOf(tester, 'title'), isEmpty);
       await enter(tester, 'title', 'Peran terbaru');
+      await enter(tester, 'description', 'Deskripsi baru.');
       await press(tester, 'Simpan');
       expect(find.text('Posisi / Kegiatan: Peran terbaru'), findsOneWidget);
       expect(
@@ -289,10 +310,7 @@ void main() {
       await press(tester, 'Isi contoh');
       expect(textOf(tester, 'title'), 'Kontributor Proyek Kuliah');
       expect(find.text('25/255 karakter'), findsOneWidget);
-      await press(tester, 'Simpan');
-      expect(find.byType(AlertDialog), findsOneWidget);
-      await tester.tap(find.text('Tutup'));
-      await tester.pumpAndSettle();
+      await press(tester, 'Isi contoh');
       await press(tester, 'Reset');
       for (final key in ['title', 'description', 'thumbnail']) {
         expect(textOf(tester, key), isEmpty);
@@ -319,16 +337,25 @@ void main() {
   testWidgets('Tujuan kartu bergantung pada action model, bukan nama tombol', (
     tester,
   ) async {
+    final apiClient = fakeClient();
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: ItemCard(
-            ItemHomepage(
-              name: 'Catat riwayat',
-              icon: Icons.work,
-              color: Colors.purple,
-              description: 'Buka pengalaman',
-              action: HomepageAction.addExperience,
+      MultiProvider(
+        providers: [
+          Provider<ApiClient>.value(value: apiClient),
+          ChangeNotifierProvider<AuthState>(
+            create: (_) => AuthState(apiClient, initialToken: 'fake-token'),
+          ),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: ItemCard(
+              ItemHomepage(
+                name: 'Catat riwayat',
+                icon: Icons.work,
+                color: Colors.purple,
+                description: 'Buka pengalaman',
+                action: HomepageAction.addExperience,
+              ),
             ),
           ),
         ),
